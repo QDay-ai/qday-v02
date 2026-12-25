@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Q-DAY: Lattice Lock v0.3</title>
+<style>
+:root{--c:#00f5d4;--r:#ff2a5f;--d:#0b4a42;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050505;color:var(--c);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;-webkit-user-select:none;user-select:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;background:repeating-linear-gradient(transparent 0 2px,#0005 2px 3px)}
+main{max-width:440px;margin:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px}
+button{font:inherit;color:var(--c);background:#050505;border:1px solid var(--c);min-height:42px;padding:6px 10px;cursor:pointer}
+button:disabled{opacity:.4}
+button:focus-visible{outline:3px solid #fff}
+#tiers button{flex:1;font-size:12px;padding:4px}
+#tiers button[aria-pressed=true]{background:var(--c);color:#050505}
+#seed{font-size:12px;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+#bar{height:12px;border:1px solid var(--r);margin-top:4px}
+#fill{height:100%;background:var(--r);box-shadow:0 0 10px var(--r)}
+#board{position:relative;display:grid;width:min(100%,56vh);aspect-ratio:1;margin:auto;touch-action:none}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.n{border:0;background:none;min-height:0;padding:0;position:relative;display:grid;place-items:center}
+.n i{width:68%;aspect-ratio:1;border:2px solid var(--d);border-radius:50%;background:#050505;display:grid;place-items:center;font-style:normal}
+.on i{border-color:var(--c);background:#0b6d60;box-shadow:0 0 10px var(--c)}
+.head i{background:var(--c);color:#050505}
+.key i{border-color:var(--c);border-radius:3px}
+.noise i{border-color:var(--r);color:var(--r);box-shadow:0 0 6px var(--r)}
+.end i{border-color:#fff;color:#fff;border-radius:3px}
+#msg{min-height:2.6em;text-align:center}
+#msg.bad{color:var(--r)}
+#ov{position:fixed;inset:0;z-index:5;background:#050505f2;overflow:auto;padding:24px 16px;display:flex}
+#ov[hidden]{display:none}
+#card{margin:auto;width:100%;max-width:380px;border:1px solid var(--c);padding:18px;text-align:center;display:flex;flex-direction:column;gap:10px}
+textarea{width:100%;background:#000;color:var(--c);border:1px solid var(--d);font:inherit;padding:8px;-webkit-user-select:text;user-select:text}
+button{touch-action:manipulation}
+#modes button{flex:1}
+#modes button[aria-pressed=true]{background:var(--c);color:#050505}
+#board2{font-size:12px;border:1px solid var(--d);padding:8px}
+#board2 ol{padding-left:28px}
+#card img{width:100%;border:1px solid var(--d);-webkit-touch-callout:default}
+</style>
+</head>
+<body>
+<main>
+<div class="row"><b>Q-DAY: Lattice Lock</b><button id="snd">Sound on</button></div>
+<div class="row" id="modes"><button id="daily">Daily</button><button id="arena">Weekly Arena</button></div>
+<div class="row" id="tiers"></div>
+<div id="seed"></div>
+<div><div class="row"><span>LATTICE LOCK PROGRESS</span><span id="pct"></span></div><div id="bar"><div id="fill"></div></div></div>
+<div class="row"><span id="keys"></span><span id="steps"></span></div>
+<div id="board"></div>
+<p id="msg" role="status"></p>
+<div class="row"><button id="undo"></button><button id="clear">Clear path</button></div>
+<div id="board2" hidden></div>
+</main>
+<div id="ov" role="dialog" aria-modal="true" hidden><div id="card"></div></div>
+<script>
+const $=id=>document.getElementById(id);
+// Day 1 of the Daily Challenge (UTC). Change this to renumber; puzzles are unaffected.
+const DAY1='2026-12-24';
+// Precomputed "salt.par" per seed, made with this file's own generator and solver.
+const PAR={},iso=i=>new Date(Date.UTC(2026,11,25+i)).toISOString().slice(0,10);
+'1.10,0.12,13.12 5.8,13.16,9.14 0.10,8.14,0.14 0.8,12.16,4.16 1.8,0.10,9.18 1.16,20.16,5.20 1.8,6.16,10.18 1.8,17.10,12.12 1.12,8.12,0.12 1.8,3.12,7.16 0.8,3.14,4.22 3.8,0.10,5.16 0.8,2.10,1.20 1.8,1.12,7.18 1.12,5.18,30.16 0.8,0.14,29.22 2.8,11.18,9.18 2.8,3.10,3.14 0.8,1.14,6.16 1.12,3.10,5.12 4.8,2.10,14.12 0.10,2.12,7.18 6.8,1.12,0.12 0.10,13.10,6.16 0.8,9.14,3.12 0.8,2.14,11.18 3.8,0.14,12.12 2.10,1.10,0.16 0.10,2.18,20.14 2.8,3.14,40.18 1.8,0.12,8.22 0.8,0.18,4.20 0.14,3.10,5.14 1.10,7.16,5.18 1.16,0.14,14.20 1.12,1.10,5.22 3.10,5.12,1.16 1.12,2.14,7.12 0.10,3.12,15.16 1.8,0.14,15.20 1.12,4.14,0.16 0.12,0.12,4.16 0.10,11.18,0.14 0.10,1.12,0.14 0.8,1.12,2.16 0.10,1.14,0.16 0.8,6.10,31.20 0.10,3.22,7.16 0.12,2.12,3.14 0.10,4.10,0.14 0.8,1.14,7.12 0.8,1.10,12.14 0.10,7.16,14.12 5.10,8.12,12.16 2.10,1.12,19.20 0.8,6.16,9.22 0.10,8.14,1.14 3.8,19.10,14.14 1.10,11.14,0.20 1.10,2.16,7.14 5.8,16.12,13.20 0.10,0.12,0.16 0.8,14.10,35.12 2.8,2.14,6.20 6.10,0.10,13.16 1.8,3.18,3.12 0.8,3.14,0.14 1.10,2.12,4.16 2.8,3.10,12.24 1.10,1.10,15.18 12.8,1.16,8.16 0.8,4.10,3.22 1.10,3.10,5.14 0.8,3.14,0.18 3.12,4.16,1.12 3.10,4.10,8.14 0.10,19.18,11.18 1.8,11.10,0.18 2.10,12.10,6.16 1.10,1.14,10.20 5.10,2.16,6.16 1.12,2.14,1.20 2.8,2.14,10.22 1.8,0.14,13.16 2.12,1.10,32.22 0.8,1.10,2.20 4.8,1.20,5.14 0.10,21.14,5.14 0.10,2.18,16.16 2.8,1.12,18.22 1.10,3.16,9.14 0.8,13.10,6.20 0.8,4.12,0.18 2.10,1.14,6.20 1.8,6.10,4.14 0.12,0.16,9.20 5.12,12.12,15.22 1.14,2.18,13.12 5.10,6.12,4.16 3.8,2.12,13.16 0.8,13.18,8.12 3.8,6.12,23.14 5.10,2.16,7.12 8.8,0.12,1.16 1.8,5.12,16.14 0.8,1.14,5.18 0.14,1.12,4.16 8.14,18.12,1.14 2.8,0.12,40.16 1.8,1.10,10.16 1.12,4.12,1.12 4.12,10.10,2.18 4.8,1.12,5.16 4.12,0.14,13.20 0.8,14.12,1.18 1.8,0.16,7.20 0.10,11.18,18.16 0.12,11.12,10.12 2.10,2.18,5.18 0.8,1.14,5.20 0.10,1.10,16.12 2.14,1.10,16.16 1.10,3.14,5.12 1.10,2.12,3.22 2.8,27.20,1.16 1.8,3.10,36.14 4.10,11.18,16.14 1.8,2.10,16.22 0.12,0.12,10.22 3.10,6.12,3.14 1.8,1.16,1.14 8.8,5.10,5.20 4.12,2.16,0.12 0.8,0.18,11.16 1.8,0.12,5.22 1.8,4.10,5.20 1.8,0.12,7.22 3.8,2.14,6.14 0.8,14.10,2.18 5.8,2.12,2.18 0.10,1.10,6.14 0.8,4.10,3.24 1.10,0.10,1.16 1.8,0.16,0.12 0.8,1.14,4.16 1.8,0.10,7.16 4.10,0.14,6.16 1.12,10.14,2.24 2.8,7.14,10.16 0.10,4.10,15.12 0.12,7.16,8.16 3.8,0.12,15.16 11.8,19.12,8.18 5.14,0.18,2.12 3.10,3.14,7.16 5.10,0.14,7.16 1.10,1.16,10.16 1.10,0.14,15.16 2.8,0.16,4.16 1.10,1.20,8.16 0.8,0.20,3.14 4.10,0.14,0.16 4.10,14.16,1.14 1.10,1.10,4.18 2.8,0.14,30.16 1.8,3.12,6.20 0.8,2.12,16.16 0.10,0.12,35.12 6.16,4.14,6.12 0.8,7.16,24.24 0.8,5.12,3.16 2.8,4.10,6.20 3.10,2.20,0.16 0.8,0.16,5.20 6.12,3.10,7.16 0.8,16.10,0.18 0.14,1.14,9.16 0.8,1.12,13.16 3.14,1.12,10.14 4.10,0.16,8.18'.split(' ').forEach((v,i)=>v.split(',').forEach((x,t)=>PAR[iso(i)+':ML-KEM-'+[512,768,1024][t]]=x));
+'2.16 3.10 0.10 4.14 1.20 1.14 1.12 0.10 6.14 2.10 8.10 0.16 3.16 14.14 1.12 1.12 2.14 4.10 1.10 8.10 2.10 6.12 2.12 4.10 3.12 2.12'.split(' ').forEach((x,i)=>PAR['ARENA:'+iso(i*7)+':ML-KEM-768']=x);
+let mode='daily',ticket=0,cardURL;
+const today=()=>new Date().toISOString().slice(0,10);
+// Fri-Sun UTC: returns that weekend's Friday, otherwise null.
+function weekend(){const d=new Date(),k=d.getUTCDay(),back={5:0,6:1,0:2}[k];
+ return back===undefined?null:new Date(d.getTime()-back*864e5).toISOString().slice(0,10)}
+const dayLabel=date=>{const n=Math.round((Date.parse(date)-Date.parse(DAY1))/864e5)+1;return n>0?'DAY '+n:'PREVIEW'};
+const TIERS={
+ 'ML-KEM-512':{N:5,noise:6,keys:[2,3],time:60,undo:Infinity},
+ 'ML-KEM-768':{N:6,noise:10,keys:[3,4],time:55,undo:Infinity},
+ 'ML-KEM-1024':{N:7,noise:15,keys:[4,4],time:45,undo:5}};
+let tier='ML-KEM-768',P,path,used,undos,hits,running,done,last,muted=false,ac;
+
+// FNV-1a hash into a mulberry32 generator: same seed string, same lattice.
+function rng(s){let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);
+ return()=>{h=h+0x6D2B79F5|0;let t=Math.imul(h^h>>>15,1|h);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
+const adj=(i,N)=>[i-N,i+N,i%N?i-1:-1,i%N<N-1?i+1:-1].filter(n=>n>=0&&n<N*N);
+const man=(a,b,N)=>Math.abs(a%N-b%N)+Math.abs((a/N|0)-(b/N|0));
+
+// Shortest non-repeating path S -> all keys -> T (iterative deepening DFS).
+function solve(N,noise,keys){
+ const T=N*N-1,seen=new Set([0]);let budget=150000;
+ const fits=(c,left)=>{
+  const d={[c]:0},q=[c];
+  for(const x of q){if(x===T)continue;for(const n of adj(x,N))if(d[n]===undefined&&!seen.has(n)&&!noise.has(n)){d[n]=d[x]+1;q.push(n)}}
+  const todo=keys.filter(k=>!seen.has(k));
+  return todo.length?todo.every(k=>d[k]+man(k,T,N)<=left):d[T]<=left;
+ };
+ const dfs=(c,left)=>{
+  if(c===T)return true;
+  if(--budget<0||!fits(c,left))return false;
+  for(const n of adj(c,N)){
+   if(seen.has(n)||noise.has(n)||(n===T&&!keys.every(k=>seen.has(k))))continue;
+   seen.add(n);const ok=dfs(n,left-1);seen.delete(n);if(ok)return true;
+  }
+  return false;
+ };
+ for(let len=2*N-2;len<N*N-noise.size&&budget>0;len+=2)if(dfs(0,len))return len;
+ return 0;
+}
+function puzzle(name,base,date){
+ const t=TIERS[name],N=t.N,hit=PAR[base]?.split('.').map(Number);
+ for(let salt=hit?hit[0]:0;;salt++){
+  const seed=salt?base+':'+salt:base,R=rng(seed),cells=[...Array(N*N-2).keys()].map(i=>i+1);
+  for(let i=cells.length-1;i>0;i--){const j=R()*(i+1)|0;[cells[i],cells[j]]=[cells[j],cells[i]]}
+  const count=t.keys[0]+(R()*(t.keys[1]-t.keys[0]+1)|0);
+  const keys=cells.slice(0,count),noise=new Set(cells.slice(count,count+t.noise));
+  const best=hit?hit[1]:solve(N,noise,keys);
+  if(best)return{...t,seed,name,keys,noise,best,date};
+ }
+}
+
+function tone(f,d,type='square',at=0){
+ if(muted)return;
+ try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+ const t=ac.currentTime+at,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;
+ g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}
+}
+function say(s,bad){$('msg').textContent=s;$('msg').className=bad?'bad':''}
+function error(s){say(s,true);[180,120,70].forEach((f,i)=>tone(f,.08,'sawtooth',i*.05))}
+
+function load(){
+ const fri=weekend();if(mode==='arena'&&!fri)mode='daily';
+ const name=mode==='arena'?'ML-KEM-768':tier,date=mode==='arena'?fri:today();
+ const base=(mode==='arena'?'ARENA:':'')+date+':'+name,id=++ticket;
+ done=true;running=false;$('ov').hidden=true;
+ const go=()=>{if(id===ticket)build(puzzle(name,base,date),mode)};
+ if(PAR[base])go();else{say('Generating lattice…');setTimeout(go,60)}
+}
+function build(puz,m){
+ P=puz;P.mode=m;path=[0];used=0;undos=0;hits=0;running=done=false;$('ov').hidden=true;
+ const b=$('board'),N=P.N;
+ b.style.gridTemplate=`repeat(${N},1fr)/repeat(${N},1fr)`;
+ b.innerHTML=`<svg viewBox="0 0 ${N} ${N}"><polyline fill="none" stroke="#00f5d4" stroke-width=".1" stroke-linejoin="round"/></svg>`;
+ for(let i=0;i<N*N;i++){const e=document.createElement('button');e.onclick=ev=>{if(!ev.detail)move(i,true)};b.appendChild(e)}
+ $('seed').textContent='UTC SEED '+P.seed;
+ document.querySelectorAll('#tiers button').forEach(e=>{e.setAttribute('aria-pressed',e.textContent===P.name);e.disabled=m==='arena'});
+ $('daily').setAttribute('aria-pressed',m==='daily');$('arena').setAttribute('aria-pressed',m==='arena');
+ $('arena').disabled=!weekend();$('arena').textContent=weekend()?'Weekly Arena':'Arena opens Fri';
+ leaderboard();
+ say('Collect every ◆, avoid ×, then reach T.');draw();
+}
+function draw(){
+ const N=P.N;
+ $('board').querySelectorAll('button').forEach((e,i)=>{
+  const k=P.keys.includes(i),x=P.noise.has(i),on=path.includes(i);
+  e.className='n'+(on?' on':'')+(k?' key':'')+(x?' noise':'')+(i===N*N-1?' end':'')+(path.at(-1)===i?' head':'');
+  const mark=i===0?'S':i===N*N-1?'T':x?'×':k?'◆':'';
+  e.innerHTML=`<i>${mark}</i>`;
+  e.setAttribute('aria-label',`Row ${(i/N|0)+1} column ${i%N+1} ${x?'noise':mark}${on?' in path':''}`);
+ });
+ $('board').querySelector('polyline').setAttribute('points',path.map(i=>`${i%N+.5},${(i/N|0)+.5}`).join(' '));
+ $('keys').textContent=`Keys ${P.keys.filter(k=>path.includes(k)).length}/${P.keys.length}`;
+ $('steps').textContent=`Steps ${path.length-1} / optimal ${P.best}`;
+ const left=P.undo-undos;
+ $('undo').textContent=`Undo step (${P.undo===Infinity?'∞':Math.max(0,left)})`;
+ $('undo').disabled=path.length<2||left<=0;
+ progress();
+}
+function progress(){const p=Math.min(100,used/P.time*100);$('pct').textContent=(p|0)+'%';$('fill').style.width=p+'%'}
+// Every backward move (button, tap or drag) costs one undo.
+function back(to){
+ if(undos>=P.undo)return error('No undos left. Clear path to start over.');
+ undos++;path.length=to+1;tone(330,.06);draw();
+}
+function move(i,tap){
+ if(done)return;
+ const at=path.indexOf(i);
+ if(at>=0){if(at<path.length-1&&(tap||at===path.length-2))back(at);return}
+ if(!adj(path.at(-1),P.N).includes(i)){if(tap)error('Pick a node next to the bright one.');return}
+ if(!running){running=true;last=performance.now()}
+ if(P.noise.has(i)){hits++;used+=4;progress();return error('Quantum noise! +4 seconds.')}
+ const end=i===P.N*P.N-1;
+ if(end&&!P.keys.every(k=>path.includes(k)))return error('T is locked. Collect every ◆ first.');
+ path.push(i);tone(P.keys.includes(i)?1320:600+path.length*15,.07);say('');draw();
+ if(end&&used<P.time)win();
+}
+function show(html){$('card').innerHTML=html;$('ov').hidden=false}
+function win(){
+ running=false;done=true;[523,659,784,1047].forEach((f,i)=>tone(f,.5,'triangle',i*.09));
+ const steps=path.length-1,f=used/P.time;
+ const rank=steps===P.best&&!undos&&!hits&&f<=.5?'S':steps<=P.best+4&&undos<=2&&f<=.75?'A':'B';
+ const isArena=P.mode==='arena',label=isArena?'WEEKLY ARENA '+P.date:dayLabel(P.date);
+ const text=`Q-DAY: Lattice Lock | ${label}\nSeed: ${P.seed}\nTier: ${P.name}\nRank: ${rank}\nMoves: ${steps} (par ${P.best})\nTime: ${used.toFixed(1)}s\nUndos: ${undos}`;
+ let note='';
+ if(isArena)note=weekend()===P.date?record(steps,used):'Arena closed during this run, so it was not ranked.';
+ show(`<h2>GRID SECURED</h2><h1>Rank ${rank}</h1><p>${note}</p>${isArena?'':'<img id="proof" alt="Daily proof card"><button id="save">Save image (PNG)</button><button id="share">Share</button>'}<textarea id="st" rows="7" readonly></textarea><button id="copy">Copy text summary</button><button id="again">Replay seed</button>`);
+ $('st').value=text;$('again').onclick=load;$('copy').onclick=()=>copy(text);
+ if(!isArena)proof({label,tier:P.name,steps,par:P.best,time:used.toFixed(1),rank,date:P.date},text);
+}
+async function copy(text){
+ let ok=false;
+ try{await navigator.clipboard.writeText(text);ok=true}catch(e){$('st').focus();$('st').setSelectionRange(0,text.length);try{ok=document.execCommand('copy')}catch(_){}}
+ $('copy').textContent=ok?'Summary copied':'Select the text and copy';
+}
+function proof(d,text){
+ const c=document.createElement('canvas');c.width=1080;c.height=1350;const g=c.getContext('2d');
+ const put=(s,y,size,color='#00f5d4')=>{g.font=`bold ${size}px Menlo,Consolas,monospace`;g.fillStyle=color;g.textAlign='center';g.fillText(s,540,y,960)};
+ g.fillStyle='#050505';g.fillRect(0,0,1080,1350);
+ g.strokeStyle='#00f5d4';g.lineWidth=6;g.strokeRect(36,36,1008,1278);
+ put('Q-DAY: LATTICE LOCK',150,66);put('DAILY PROOF CARD',215,36,'#ff2a5f');
+ put(d.label,340,96);put(d.date+' UTC',400,34);put(d.tier,480,56);
+ put(d.rank,760,270,d.rank==='B'?'#ff2a5f':'#00f5d4');put('RANK',825,34);
+ put(`MOVES ${d.steps}  /  PAR ${d.par}`,950,56);put(`TIME ${d.time}s`,1040,56);
+ put('SOLVE THE LATTICE BEFORE Q-DAY',1200,38,'#ff2a5f');put('Puzzle game, not a cryptographic proof',1260,26);
+ g.fillStyle='rgba(0,0,0,.25)';for(let y=0;y<1350;y+=6)g.fillRect(0,y,1080,2);
+ const url=c.toDataURL('image/png'),name=`qday-${d.date}-${d.tier}.png`;
+ // Build the File now: iOS only opens the share sheet directly from a tap.
+ const bytes=Uint8Array.from(atob(url.split(',')[1]),x=>x.charCodeAt(0));
+ let file;try{file=new File([bytes],name,{type:'image/png'})}catch(e){}
+ if(cardURL)URL.revokeObjectURL(cardURL);cardURL=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
+ $('proof').src=url;
+ $('save').onclick=()=>{const a=document.createElement('a');a.href=cardURL;a.download=name;document.body.appendChild(a);a.click();a.remove();$('save').textContent='Saved? If not, long-press the card'};
+ $('share').onclick=async()=>{
+  try{
+   if(file&&navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
+   else if(navigator.share)await navigator.share({text});
+   else await copy(text);
+  }catch(e){if(e.name!=='AbortError')$('share').textContent='Share unavailable: save the image'}
+ };
+}
+// Local leaderboard: this browser only.
+const key=fri=>'qday-arena:'+fri;
+function ranks(fri){try{const a=JSON.parse(localStorage.getItem(key(fri)));return Array.isArray(a)?a:[]}catch(e){return[]}}
+function record(moves,time){
+ const run={moves,time:Math.round(time*100)/100};
+ const top=[...ranks(P.date),run].sort((a,b)=>a.moves-b.moves||a.time-b.time).slice(0,10);
+ try{localStorage.setItem(key(P.date),JSON.stringify(top))}catch(e){return'Could not save: browser storage is unavailable.'}
+ leaderboard();const at=top.indexOf(run);
+ return at<0?'Outside your local Top 10.':`Local Leaderboard place: #${at+1}`;
+}
+function leaderboard(){
+ const box=$('board2');box.hidden=P.mode!=='arena';if(box.hidden)return;
+ const a=ranks(P.date);
+ box.innerHTML='<b>Local Leaderboard (this device only)</b>'+(a.length?'<ol>'+a.map(r=>`<li>${Number(r.moves)} moves · ${Number(r.time).toFixed(2)}s</li>`).join('')+'</ol>':'<p>No runs yet this weekend.</p>');
+}
+function lose(){
+ running=false;done=true;error('');
+ show('<h2>KEY CRACKED</h2><p>Lattice lock progress reached 100%.</p><button id="again">Retry seed</button>');$('again').onclick=load;
+}
+let drag=false,seenCell;
+function cell(e,strict){
+ const r=$('board').getBoundingClientRect(),N=P.N,x=(e.clientX-r.left)/r.width*N,y=(e.clientY-r.top)/r.height*N;
+ return x<0||y<0||x>=N||y>=N||(strict&&Math.hypot(x%1-.5,y%1-.5)>.4)?-1:(y|0)*N+(x|0);
+}
+$('board').onpointerdown=e=>{e.preventDefault();drag=true;seenCell=cell(e);if(seenCell>=0)move(seenCell,true)};
+onpointermove=e=>{if(!drag)return;const i=cell(e,true);if(i>=0&&i!==seenCell){seenCell=i;move(i,false)}};
+onpointerup=onpointercancel=()=>drag=false;
+$('undo').onclick=()=>{if(!done&&path.length>1)back(path.length-2)};
+// Clear is always allowed so you can't get stuck; it counts against your rank.
+$('clear').onclick=()=>{if(done||path.length<2)return;undos++;path=[0];say('Path cleared.');draw()};
+$('snd').onclick=()=>{muted=!muted;$('snd').textContent=muted?'Sound off':'Sound on'};
+for(const name in TIERS){const b=document.createElement('button');b.textContent=name;b.onclick=()=>{tier=name;mode='daily';load()};$('tiers').appendChild(b)}
+function tick(now){
+ if(running){used+=Math.min(.25,(now-last)/1000);last=now;progress();if(used>=P.time)lose()}
+ requestAnimationFrame(tick);
+}
+$('daily').onclick=()=>{mode='daily';load()};$('arena').onclick=()=>{mode='arena';load()};
+load();requestAnimationFrame(tick);
+</script>
+</body>
+</html>
