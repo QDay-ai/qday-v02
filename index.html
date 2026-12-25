@@ -41,7 +41,7 @@ textarea{width:100%;background:#000;color:var(--c);border:1px solid var(--d);fon
 <div class="row"><b>Q-DAY: Lattice Lock</b><button id="snd">Sound on</button></div>
 <div class="row" id="tiers"></div>
 <div id="seed"></div>
-<div><div class="row"><span>RSA DECRYPTION PROGRESS</span><span id="pct"></span></div><div id="bar"><div id="fill"></div></div></div>
+<div><div class="row"><span>LATTICE LOCK PROGRESS</span><span id="pct"></span></div><div id="bar"><div id="fill"></div></div></div>
 <div class="row"><span id="keys"></span><span id="steps"></span></div>
 <div id="board"></div>
 <p id="msg" role="status"></p>
@@ -165,7 +165,7 @@ function win(){
 }
 function lose(){
  running=false;done=true;error('');
- show('<h2>KEY CRACKED</h2><p>RSA decryption reached 100%.</p><button id="again">Retry seed</button>');$('again').onclick=load;
+ show('<h2>KEY CRACKED</h2><p>Lattice lock progress reached 100%.</p><button id="again">Retry seed</button>');$('again').onclick=load;
 }
 let drag=false,seenCell;
 function cell(e,strict){
