@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Q-DAY: Lattice Lock v0.2</title>
+<style>
+:root{--c:#00f5d4;--r:#ff2a5f;--d:#0b4a42;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050505;color:var(--c);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px;-webkit-user-select:none;user-select:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:9;background:repeating-linear-gradient(transparent 0 2px,#0005 2px 3px)}
+main{max-width:440px;margin:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:6px}
+button{font:inherit;color:var(--c);background:#050505;border:1px solid var(--c);min-height:42px;padding:6px 10px;cursor:pointer}
+button:disabled{opacity:.4}
+button:focus-visible{outline:3px solid #fff}
+#tiers button{flex:1;font-size:12px;padding:4px}
+#tiers button[aria-pressed=true]{background:var(--c);color:#050505}
+#seed{font-size:12px;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+#bar{height:12px;border:1px solid var(--r);margin-top:4px}
+#fill{height:100%;background:var(--r);box-shadow:0 0 10px var(--r)}
+#board{position:relative;display:grid;width:min(100%,56vh);aspect-ratio:1;margin:auto;touch-action:none}
+svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.n{border:0;background:none;min-height:0;padding:0;position:relative;display:grid;place-items:center}
+.n i{width:68%;aspect-ratio:1;border:2px solid var(--d);border-radius:50%;background:#050505;display:grid;place-items:center;font-style:normal}
+.on i{border-color:var(--c);background:#0b6d60;box-shadow:0 0 10px var(--c)}
+.head i{background:var(--c);color:#050505}
+.key i{border-color:var(--c);border-radius:3px}
+.noise i{border-color:var(--r);color:var(--r);box-shadow:0 0 6px var(--r)}
+.end i{border-color:#fff;color:#fff;border-radius:3px}
+#msg{min-height:2.6em;text-align:center}
+#msg.bad{color:var(--r)}
+#ov{position:fixed;inset:0;z-index:5;background:#050505f2;overflow:auto;padding:24px 16px;display:flex}
+#ov[hidden]{display:none}
+#card{margin:auto;width:100%;max-width:380px;border:1px solid var(--c);padding:18px;text-align:center;display:flex;flex-direction:column;gap:10px}
+textarea{width:100%;background:#000;color:var(--c);border:1px solid var(--d);font:inherit;padding:8px;-webkit-user-select:text;user-select:text}
+</style>
+</head>
+<body>
+<main>
+<div class="row"><b>Q-DAY: Lattice Lock</b><button id="snd">Sound on</button></div>
+<div class="row" id="tiers"></div>
+<div id="seed"></div>
+<div><div class="row"><span>RSA DECRYPTION PROGRESS</span><span id="pct"></span></div><div id="bar"><div id="fill"></div></div></div>
+<div class="row"><span id="keys"></span><span id="steps"></span></div>
+<div id="board"></div>
+<p id="msg" role="status"></p>
+<div class="row"><button id="undo"></button><button id="clear">Clear path</button></div>
+</main>
+<div id="ov" role="dialog" aria-modal="true" hidden><div id="card"></div></div>
+<script>
+const $=id=>document.getElementById(id);
+const TIERS={
+ 'ML-KEM-512':{N:5,noise:6,keys:[2,3],time:60,undo:Infinity},
+ 'ML-KEM-768':{N:6,noise:10,keys:[3,4],time:55,undo:Infinity},
+ 'ML-KEM-1024':{N:7,noise:15,keys:[4,4],time:45,undo:5}};
+let tier='ML-KEM-768',P,path,used,undos,hits,running,done,last,muted=false,ac;
+
+// FNV-1a hash into a mulberry32 generator: same seed string, same lattice.
+function rng(s){let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);
+ return()=>{h=h+0x6D2B79F5|0;let t=Math.imul(h^h>>>15,1|h);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
+const adj=(i,N)=>[i-N,i+N,i%N?i-1:-1,i%N<N-1?i+1:-1].filter(n=>n>=0&&n<N*N);
+const man=(a,b,N)=>Math.abs(a%N-b%N)+Math.abs((a/N|0)-(b/N|0));
+
+// Shortest non-repeating path S -> all keys -> T (iterative deepening DFS).
+function solve(N,noise,keys){
+ const T=N*N-1,seen=new Set([0]);let budget=150000;
+ const fits=(c,left)=>{
+  const d={[c]:0},q=[c];
+  for(const x of q){if(x===T)continue;for(const n of adj(x,N))if(d[n]===undefined&&!seen.has(n)&&!noise.has(n)){d[n]=d[x]+1;q.push(n)}}
+  const todo=keys.filter(k=>!seen.has(k));
+  return todo.length?todo.every(k=>d[k]+man(k,T,N)<=left):d[T]<=left;
+ };
+ const dfs=(c,left)=>{
+  if(c===T)return true;
+  if(--budget<0||!fits(c,left))return false;
+  for(const n of adj(c,N)){
+   if(seen.has(n)||noise.has(n)||(n===T&&!keys.every(k=>seen.has(k))))continue;
+   seen.add(n);const ok=dfs(n,left-1);seen.delete(n);if(ok)return true;
+  }
+  return false;
+ };
+ for(let len=2*N-2;len<N*N-noise.size&&budget>0;len+=2)if(dfs(0,len))return len;
+ return 0;
+}
+function puzzle(name){
+ const t=TIERS[name],N=t.N,base=new Date().toISOString().slice(0,10)+':'+name;
+ for(let salt=0;;salt++){
+  const seed=salt?base+':'+salt:base,R=rng(seed),cells=[...Array(N*N-2).keys()].map(i=>i+1);
+  for(let i=cells.length-1;i>0;i--){const j=R()*(i+1)|0;[cells[i],cells[j]]=[cells[j],cells[i]]}
+  const count=t.keys[0]+(R()*(t.keys[1]-t.keys[0]+1)|0);
+  const keys=cells.slice(0,count),noise=new Set(cells.slice(count,count+t.noise));
+  const best=solve(N,noise,keys);
+  if(best)return{...t,seed,name,keys,noise,best};
+ }
+}
+
+function tone(f,d,type='square',at=0){
+ if(muted)return;
+ try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();
+ const t=ac.currentTime+at,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;
+ g.gain.setValueAtTime(.08,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}
+}
+function say(s,bad){$('msg').textContent=s;$('msg').className=bad?'bad':''}
+function error(s){say(s,true);[180,120,70].forEach((f,i)=>tone(f,.08,'sawtooth',i*.05))}
+
+function load(){
+ P=puzzle(tier);path=[0];used=0;undos=0;hits=0;running=done=false;$('ov').hidden=true;
+ const b=$('board'),N=P.N;
+ b.style.gridTemplate=`repeat(${N},1fr)/repeat(${N},1fr)`;
+ b.innerHTML=`<svg viewBox="0 0 ${N} ${N}"><polyline fill="none" stroke="#00f5d4" stroke-width=".1" stroke-linejoin="round"/></svg>`;
+ for(let i=0;i<N*N;i++){const e=document.createElement('button');e.onclick=ev=>{if(!ev.detail)move(i,true)};b.appendChild(e)}
+ $('seed').textContent='UTC SEED '+P.seed;
+ document.querySelectorAll('#tiers button').forEach(e=>e.setAttribute('aria-pressed',e.textContent===tier));
+ say('Collect every ◆, avoid ×, then reach T.');draw();
+}
+function draw(){
+ const N=P.N;
+ $('board').querySelectorAll('button').forEach((e,i)=>{
+  const k=P.keys.includes(i),x=P.noise.has(i),on=path.includes(i);
+  e.className='n'+(on?' on':'')+(k?' key':'')+(x?' noise':'')+(i===N*N-1?' end':'')+(path.at(-1)===i?' head':'');
+  const mark=i===0?'S':i===N*N-1?'T':x?'×':k?'◆':'';
+  e.innerHTML=`<i>${mark}</i>`;
+  e.setAttribute('aria-label',`Row ${(i/N|0)+1} column ${i%N+1} ${x?'noise':mark}${on?' in path':''}`);
+ });
+ $('board').querySelector('polyline').setAttribute('points',path.map(i=>`${i%N+.5},${(i/N|0)+.5}`).join(' '));
+ $('keys').textContent=`Keys ${P.keys.filter(k=>path.includes(k)).length}/${P.keys.length}`;
+ $('steps').textContent=`Steps ${path.length-1} / optimal ${P.best}`;
+ const left=P.undo-undos;
+ $('undo').textContent=`Undo step (${P.undo===Infinity?'∞':Math.max(0,left)})`;
+ $('undo').disabled=path.length<2||left<=0;
+ progress();
+}
+function progress(){const p=Math.min(100,used/P.time*100);$('pct').textContent=(p|0)+'%';$('fill').style.width=p+'%'}
+// Every backward move (button, tap or drag) costs one undo.
+function back(to){
+ if(undos>=P.undo)return error('No undos left. Clear path to start over.');
+ undos++;path.length=to+1;tone(330,.06);draw();
+}
+function move(i,tap){
+ if(done)return;
+ const at=path.indexOf(i);
+ if(at>=0){if(at<path.length-1&&(tap||at===path.length-2))back(at);return}
+ if(!adj(path.at(-1),P.N).includes(i)){if(tap)error('Pick a node next to the bright one.');return}
+ if(!running){running=true;last=performance.now()}
+ if(P.noise.has(i)){hits++;used+=4;progress();return error('Quantum noise! +4 seconds.')}
+ const end=i===P.N*P.N-1;
+ if(end&&!P.keys.every(k=>path.includes(k)))return error('T is locked. Collect every ◆ first.');
+ path.push(i);tone(P.keys.includes(i)?1320:600+path.length*15,.07);say('');draw();
+ if(end&&used<P.time)win();
+}
+function show(html){$('card').innerHTML=html;$('ov').hidden=false}
+function win(){
+ running=false;done=true;[523,659,784,1047].forEach((f,i)=>tone(f,.5,'triangle',i*.09));
+ const steps=path.length-1,f=used/P.time;
+ const rank=steps===P.best&&!undos&&!hits&&f<=.5?'S':steps<=P.best+4&&undos<=2&&f<=.75?'A':'B';
+ const text=`Q-DAY: Lattice Lock\nSeed: ${P.seed}\nTier: ${P.name}\nRank: ${rank}\nSteps: ${steps} (optimal ${P.best})\nTime: ${used.toFixed(1)}s\nUndos: ${undos}`;
+ show(`<h2>GRID SECURED</h2><h1>Rank ${rank}</h1><textarea id="st" rows="7" readonly></textarea><button id="copy">Copy summary</button><button id="again">Replay seed</button>`);
+ $('st').value=text;$('again').onclick=load;
+ $('copy').onclick=async()=>{
+  let ok=false;
+  try{await navigator.clipboard.writeText(text);ok=true}catch(e){$('st').select();try{ok=document.execCommand('copy')}catch(_){}}
+  $('copy').textContent=ok?'Summary copied':'Select the text and copy';
+ };
+}
+function lose(){
+ running=false;done=true;error('');
+ show('<h2>KEY CRACKED</h2><p>RSA decryption reached 100%.</p><button id="again">Retry seed</button>');$('again').onclick=load;
+}
+let drag=false,seenCell;
+function cell(e,strict){
+ const r=$('board').getBoundingClientRect(),N=P.N,x=(e.clientX-r.left)/r.width*N,y=(e.clientY-r.top)/r.height*N;
+ return x<0||y<0||x>=N||y>=N||(strict&&Math.hypot(x%1-.5,y%1-.5)>.4)?-1:(y|0)*N+(x|0);
+}
+$('board').onpointerdown=e=>{e.preventDefault();drag=true;seenCell=cell(e);if(seenCell>=0)move(seenCell,true)};
+onpointermove=e=>{if(!drag)return;const i=cell(e,true);if(i>=0&&i!==seenCell){seenCell=i;move(i,false)}};
+onpointerup=onpointercancel=()=>drag=false;
+$('undo').onclick=()=>{if(!done&&path.length>1)back(path.length-2)};
+// Clear is always allowed so you can't get stuck; it counts against your rank.
+$('clear').onclick=()=>{if(done||path.length<2)return;undos++;path=[0];say('Path cleared.');draw()};
+$('snd').onclick=()=>{muted=!muted;$('snd').textContent=muted?'Sound off':'Sound on'};
+for(const name in TIERS){const b=document.createElement('button');b.textContent=name;b.onclick=()=>{tier=name;load()};$('tiers').appendChild(b)}
+function tick(now){
+ if(running){used+=Math.min(.25,(now-last)/1000);last=now;progress();if(used>=P.time)lose()}
+ requestAnimationFrame(tick);
+}
+load();requestAnimationFrame(tick);
+</script>
+</body>
+</html>
